@@ -232,8 +232,8 @@ function toast(t){ const el = $("toast"); el.textContent = t; el.hidden = false;
   const w = $("wtoast"); if (w) { w.textContent = t; w.hidden = false; clearTimeout(toast.w); toast.w = setTimeout(() => w.hidden = true, 1400); } }
 
 /* ---------- words ---------- */
-const WORD_RE = /[А-Яа-яЁё]+(?:-[А-Яа-яЁё]+)*/g;
-function toks(s){ const out = []; let m; WORD_RE.lastIndex = 0; while ((m = WORD_RE.exec(s))) out.push({w: m[0], i: m.index}); return out; }
+const WORD_RE = /[А-Яа-яЁё][А-Яа-яЁё\u0301]*(?:-[А-Яа-яЁё][А-Яа-яЁё\u0301]*)*/g;   // \u0301 = stress mark: it belongs to the word, it must not cut it
+function toks(s){ const out = []; let m; WORD_RE.lastIndex = 0; while ((m = WORD_RE.exec(s))) out.push({w: m[0], f: m[0].replace(/\u0301/g, "").toLowerCase(), i: m.index}); return out; }
 const strip = s => (s || "").replace(/́/g, "").toLowerCase();
 function entries(f){ return DICT.forms[f] || DICT.forms[f.replace(/ё/g, "е")] || []; }
 let knownLemmas = new Set();
@@ -249,7 +249,7 @@ function state(f){                                   // 1 known, 2 partly, 0 unk
   if (e.length && knownLemmas.has(strip(DICT.lemmas[e[0][0]][0]))) return 1;   // another form of a word you know
   return 0;
 }
-function isName(t, k){ return t.w[0] !== t.w[0].toLowerCase() && k > 0 && !entries(t.w.toLowerCase()).length; }
+function isName(t, k){ return t.w[0] !== t.w[0].toLowerCase() && k > 0 && !entries(t.f).length; }
 let tapT = null, tapF = "";
 function holdWord(f, sp){
   const row = sp.closest(".ln"), i = row ? [...$("lines").children].indexOf(row) : idx;
@@ -266,7 +266,7 @@ function dblTap(f){
   toast("«" + f + "» kjent ✓ (angre: trykk én gang → Ukjent)");
 }
 function wordSpan(t, k, onTap){
-  const f = t.w.toLowerCase(), sp = document.createElement("span");
+  const f = t.f, sp = document.createElement("span");
   if (isName(t, k)) { sp.textContent = t.w; return sp; }
   const st = state(f);
   sp.className = "w" + (st === 0 ? " new" : st === 2 ? " part" : "") + (saved[f] ? " sv" : ""); sp.dataset.f = f; sp.dataset.k = k; sp.textContent = t.w;
@@ -337,7 +337,7 @@ const ytId = u => { const m = String(u || "").match(/(?:youtu\.be\/|[?&]v=|\/sho
 /* ---------- home ---------- */
 function analyze(v){
   let total = 0, known = 0; const unk = new Set(), open = new Set();
-  v.lines.forEach(L => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.w.toLowerCase(); total++; if (state(f) === 1) known++; else { unk.add(f); if (!(f in marks)) open.add(f); } }));
+  v.lines.forEach(L => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.f; total++; if (state(f) === 1) known++; else { unk.add(f); if (!(f in marks)) open.add(f); } }));
   return {pct: total ? Math.round(known / total * 100) : 0, unk: unk.size, open: open.size};
 }
 /* progress: known words, time watched (counted while the video plays), words waiting for practice, coverage of the videos */
@@ -402,12 +402,12 @@ function rvHref(){ const t = Math.max(0, Math.floor((cur && cur.lines[Math.max(0
 let vq = LS.get("vq", {}), qq = [], qCur = null;
 function testable(){
   const seen = new Set(), out = [];
-  cur.lines.forEach((L, i) => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.w.toLowerCase(); if (seen.has(f)) return; if (saved[f] || marks[f] === 2) { seen.add(f); out.push({f, i}); } }));
+  cur.lines.forEach((L, i) => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.f; if (seen.has(f)) return; if (saved[f] || marks[f] === 2) { seen.add(f); out.push({f, i}); } }));
   return out;
 }
 function qNext(){
   qCur = qq.shift(); if (!qCur) { $("quiz").hidden = true; $("qStart").hidden = false; renderPre(); renderQuizBtn(); toast("Testen er ferdig"); return; }
-  const L = cur.lines[qCur.i], tk = toks(L.s).find(t => t.w.toLowerCase() === qCur.f), pe = pickEntry(qCur.f), g = pe ? DICT.lemmas[pe[0]][1] : "";
+  const L = cur.lines[qCur.i], tk = toks(L.s).find(t => t.f === qCur.f), pe = pickEntry(qCur.f), g = pe ? DICT.lemmas[pe[0]][1] : "";
   $("qProg").textContent = (qCur.total - qq.length) + " / " + qCur.total + " · " + (vq[qCur.f] || 0) + " av 2 riktige";
   $("qSent").textContent = tk ? L.s.slice(0, tk.i) + "_____" + L.s.slice(tk.i + tk.w.length) : L.s;
   $("qHint").textContent = "Betydning: " + (g || "(ukjent i ordboken)") + " · Hvilket ord mangler?";
@@ -417,7 +417,7 @@ function renderQuizBtn(){ if (!cur) return; const n = testable().length; $("qSta
 $("qStart").addEventListener("click", () => { qq = testable(); const tot = qq.length; qq.forEach(x => x.total = tot); if (!tot) return; $("quiz").hidden = false; $("qStart").hidden = true; qNext(); });
 $("qEnd").addEventListener("click", () => { qq = []; qCur = null; $("quiz").hidden = true; $("qStart").hidden = false; renderQuizBtn(); });
 $("qShow").addEventListener("click", () => {
-  const L = cur.lines[qCur.i]; $("qSent").textContent = ""; const tk = toks(L.s).find(t => t.w.toLowerCase() === qCur.f);
+  const L = cur.lines[qCur.i]; $("qSent").textContent = ""; const tk = toks(L.s).find(t => t.f === qCur.f);
   if (tk) { $("qSent").append(L.s.slice(0, tk.i)); const m = document.createElement("mark"); m.textContent = tk.w; $("qSent").append(m, L.s.slice(tk.i + tk.w.length)); } else $("qSent").textContent = L.s;
   $("qShow").hidden = true; $("qRate").hidden = false;
 });
@@ -520,7 +520,7 @@ function tick(){
   if (pmode !== "off" && stopAt == null && isPlaying() && idx >= 0 && idx !== calcIdx) { calcIdx = idx; stopAt = calcStop(idx, t); }
 }
 /* pause modes: "all" = after every line, "unk" = only after lines that contain a word you do not know, "off" */
-const lineHasUnknown = i => { const L = cur.lines[i]; return !!L && toks(L.s).some((t, k) => !isName(t, k) && state(t.w.toLowerCase()) !== 1); };
+const lineHasUnknown = i => { const L = cur.lines[i]; return !!L && toks(L.s).some((t, k) => !isName(t, k) && state(t.f) !== 1); };
 /* where a line ends: its own end time when the transcript has one (srt/vtt), else where the next line starts; plus your own margin
    («Setningsslutt», −0.8 … +1.0 s), because transcripts are often rounded to whole seconds */
 let tail = 0; /* fixed: no manual adjusting */
@@ -714,7 +714,7 @@ function saveWord(f, i){      // i = line where the word occurs: sentence + time
 /* «new words in this video»: the unknown words that occur most often, so you can learn them before watching (Durbahn et al. 2024: more known words = better comprehension) */
 function preWords(n){
   const m = {};
-  cur.lines.forEach((L, i) => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.w.toLowerCase(); if (state(f) === 1 || f in marks) return; const o = m[f] || (m[f] = {f, n: 0, i}); o.n++; }));
+  cur.lines.forEach((L, i) => toks(L.s).forEach((t, k) => { if (isName(t, k)) return; const f = t.f; if (state(f) === 1 || f in marks) return; const o = m[f] || (m[f] = {f, n: 0, i}); o.n++; }));
   return Object.values(m).map(o => { const pe = pickEntry(o.f), L = pe ? DICT.lemmas[pe[0]] : null; o.g = L ? L[1] : ""; o.r = L && L[2] ? L[2] : 1e9; return o; })
     .sort((a, b) => b.n - a.n || a.r - b.r).slice(0, n);
 }
